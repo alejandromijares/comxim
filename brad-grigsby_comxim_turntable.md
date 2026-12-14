@@ -8,6 +8,10 @@ The physical model and firmware are detected at startup (`CT+GETPN();` /
 `CT+GETFWV();`) and logged, so one generic `turntable` model covers the line
 rather than a per-SKU model.
 
+Every time the module connects to the table - at startup, and again after a
+power cycle or USB replug - it first sends `CT+SETSTOP();`, so a table that
+came up turning on its own is halted without waiting for the first move.
+
 ## Configuration
 
 All attributes are optional. The defaults are the values verified on a

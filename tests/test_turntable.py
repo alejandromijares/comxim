@@ -38,7 +38,8 @@ class FakeDevice:
     offset angle - the case `invert_direction` exists to correct.
     """
 
-    def __init__(self, reversed_hw=False, angle=0.0, move_time_s=MOVE_TIME_S):
+    def __init__(self, reversed_hw=False, angle=0.0, move_time_s=MOVE_TIME_S, reject_stop=False):
+        self.reject_stop = reject_stop
         self.angle = angle
         self.reversed_hw = reversed_hw
         self.move_time_s = move_time_s
@@ -58,6 +59,9 @@ class FakeDevice:
         if "GETOFFSETANGLE" in command:
             # Degree sign as the real non-UTF8 bytes, CRLF terminator, no `;`.
             device.push(f"OffsetAngle= {self.angle:.2f}".encode("ascii") + b"\xb0\xb0\r\nCR+OK;")
+            return
+        if "SETSTOP" in command and self.reject_stop:
+            device.push(b"CR+ERR=40;")
             return
 
         device.push(b"CR+OK;")
@@ -435,6 +439,27 @@ async def test_position_is_readable_during_a_move(monkeypatch):
 # ----------------------------------------------------------------------
 # Stop
 # ----------------------------------------------------------------------
+
+
+async def test_connect_halts_the_table_before_anything_else(monkeypatch):
+    # A table that has just been powered on spins until it gets a stop.
+    turntable, device = make_turntable(monkeypatch)
+    try:
+        assert device.commands[:2] == ["CT();", "CT+SETSTOP();"]
+    finally:
+        await turntable.close()
+
+
+async def test_connect_survives_a_rejected_stop(monkeypatch):
+    turntable, device = make_turntable(monkeypatch, device=FakeDevice(reject_stop=True))
+    try:
+        assert "CT+SETSTOP();" in device.commands
+        info = await turntable.do_command({"command": "get_info"})
+        assert info["part_number"] == "MT400RUBL100ProV6"
+        # Ready after one handshake: get_info did not have to connect again.
+        assert device.commands.count("CT();") == 1
+    finally:
+        await turntable.close()
 
 
 async def test_stop_interrupts_an_in_flight_go_to(monkeypatch):

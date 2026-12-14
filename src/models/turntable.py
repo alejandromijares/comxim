@@ -269,7 +269,7 @@ class Turntable(Motor, EasyResource):
     # ------------------------------------------------------------------
 
     def _connect(self) -> None:
-        """Open the port, identify the unit, apply the configured speed.
+        """Open the port, halt the table, identify the unit, apply the speed.
 
         Idempotent, and safe to call again after a failure: `_ready` only flips
         once the whole sequence succeeds, so a half-finished handshake retries
@@ -280,6 +280,17 @@ class Turntable(Motor, EasyResource):
         # Link test first: a bare `CT();` is the cheapest way to prove the other
         # end is a turntable and not, say, a GPS puck on the same CH340 chip.
         self._link.send("CT();")
+
+        # A freshly powered table has been seen turning on its own until it is
+        # commanded, and the queries below don't seem to count - so halt it
+        # before anything else.
+        # This runs on every (re)connect, which is also when a power cycle or
+        # replug is noticed. A firmware that objects to a stop while idle must
+        # not block the handshake; a dead link still raises and retries.
+        try:
+            self._link.send("CT+SETSTOP();")
+        except CTError as exc:
+            self.logger.warning(f"turntable rejected the stop at connect: {exc}")
 
         part_number = parse_kv(self._link.send("CT+GETPN();")).get("pn", "")
         firmware = parse_kv(self._link.send("CT+GETFWV();")).get("fwv", "")
